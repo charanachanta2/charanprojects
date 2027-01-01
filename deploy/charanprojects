@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# sudo charanprojects status | logs | password | backup | remove
+set -euo pipefail
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+run() { # runs the program as its own user, with the site's settings
+  cd /opt/charanprojects; set -a; . /etc/charanprojects.env; set +a
+  runuser -u charanprojects -- env HOME="$DATA_DIR" "$(command -v node)" dist/server.mjs "$@"; }
+case "${1:-status}" in
+  run) shift; run "$@";;
+  status) systemctl --no-pager --lines=5 status charanprojects || true; du -sh /var/lib/charanprojects;;
+  logs) journalctl -u charanprojects -n 80 -f;;
+  password) read -rsp "New password (at least 12 characters): " P </dev/tty; echo; printf %s "$P" | run password; systemctl restart charanprojects;;
+  backup) F="/root/charanprojects-$(date +%F).tar.gz"; (umask 077; tar -czf "$F" -C /var/lib charanprojects); echo "Saved $F";;
+  remove) rm -f /etc/caddy/sites/charanprojects.caddy /etc/systemd/system/caddy.service.d/charanprojects.conf; systemctl daemon-reload; systemctl reload caddy; systemctl disable --now charanprojects; echo "The site is off. Your projects are still in /var/lib/charanprojects.";;
+  *) echo "Use: charanprojects status | logs | password | backup | remove"; exit 1;;
+esac
