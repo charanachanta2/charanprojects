@@ -1,5 +1,7 @@
 // The home page: a portrait made of real code that turns into each project, sheets that stack, and the live junction.
+import { film } from './film.js';
 (() => {
+  const samples = fetch('/samples.json').then(r => r.json()).catch(() => ({}));
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const whenSeen = (el, f) => new IntersectionObserver(es => f(es.at(-1).isIntersecting), { threshold: 0.05 }).observe(el);
@@ -25,7 +27,7 @@
   const stage = async () => {
     const canvas = $('.stage canvas', hero), cap = $('.cap span', hero), g = canvas.getContext('2d'), list = JSON.parse(hero.dataset.hero);
     const load = new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = '/assets/portrait.webp'; });
-    const [face, code] = await Promise.all([load, fetch('/samples.json').then(r => r.json()).catch(() => ({})), document.fonts.load('400 10px Mono').catch(() => {}), document.fonts.load('800 70px Grotesk').catch(() => {})]);
+    const [face, code] = await Promise.all([load, samples, document.fonts.load('400 10px Mono').catch(() => {}), document.fonts.load('800 70px Grotesk').catch(() => {})]);
     const everyone = (Object.values(code).map(t => t.slice(0, 700)).join(' ') || 'const hello = "world"; ').replace(/ /g, '');
     let W, H, dpr, N, parts = [], now = null, seen = true, raf = 0, last = 0, ink, mouse = null, calm = 0;
     const scratch = document.createElement('canvas'), sg = scratch.getContext('2d', { willReadFrequently: true });
@@ -122,7 +124,7 @@
 
     // It shows each project in turn until the visitor takes over.
     let turn = 0, playing = !still, rest = 0; const tour = [null]; list.forEach((p, i) => { tour.push(p); if (i % 3 === 2 && i < list.length - 1) tour.push(null); });
-    const tick = () => { if (playing && seen && !document.hidden && Date.now() > rest) { turn = (turn + 1) % tour.length; go(tour[turn]); rest = Date.now() + (tour[turn] ? 3000 : 5200); } };
+    const tick = () => { if (playing && seen && !hero.flying && !document.hidden && Date.now() > rest) { turn = (turn + 1) % tour.length; go(tour[turn]); rest = Date.now() + (tour[turn] ? 3000 : 5200); } };
     rest = Date.now() + 5200; if (!still) setInterval(tick, 200);
     const b = $('.stage .hold', hero); if (still) b.remove(); else holdButton(b, on => { playing = on; rest = 0; });
     for (const a of $$('[data-pick]', hero)) {
@@ -150,34 +152,93 @@
       pics.append(cut); pics.classList.add('ready');
     }
     if (!still) pile.classList.add('live');
-    let marks = [], vh = innerHeight, raf = 0; const state = new Map(sheets.map(s => [s, { e: -1, p: -1 }]));
+    let marks = [], flights = [], vh = innerHeight, raf = 0, shown = -1, movie = null, mouse = [0, 0, 0], moved = 0;
+    // ---- what each stop looks like right now, for the flying characters
+    const box = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+    const quad = b => [[b.x, b.y, 1], [b.x + b.w, b.y, 1], [b.x, b.y + b.h, 1], [b.x + b.w, b.y + b.h, 1]];
+    /** The part of a picture that is visible when it is cropped to fill a box from its top left corner. */
+    const crop = (b, img) => { const k = b.w / b.h / (img.naturalWidth / img.naturalHeight); return [0, 0, Math.min(1, k), Math.min(1, 1 / k)]; };
+    const rgb = c => { const m = c.match(/[\d.]+/g); return m.slice(0, 3).map(v => v / 255); };
+    /** A box around what some elements really contain: for headings and paragraphs, the letters and not the empty space beside them. */
+    const round = l => { if (!l.length) return [0, 0, 0, 0]; const r = l.map(c => { if (!/^(H1|H2|P)$/.test(c.tagName)) return c.getBoundingClientRect(); const g = document.createRange(); g.selectNodeContents(c); return g.getBoundingClientRect(); }); return [Math.min(...r.map(q => q.left)) - 14, Math.min(...r.map(q => q.top)) - 10, Math.max(...r.map(q => q.right)) + 14, Math.max(...r.map(q => q.bottom)) + 10]; };
+    const wordsOf = s => wordsIn($('.say', s)), wordsIn = n => { if (!n || +getComputedStyle(n).opacity < 0.3) return null; const all = [...n.children].filter(c => c.offsetWidth && c.offsetHeight), title = all.filter(c => /^H[12]$/.test(c.tagName)), rest = all.filter(c => !title.includes(c)), table = n.parentElement.querySelector('.readout');
+      if (small.matches && n.matches('.hello')) return [...round(rest.slice(0, 1)), ...round(rest.slice(1))];
+      return table ? [...round(all), ...round([table])] : [...round(title), ...round(rest)]; };
+    const pictures = new Map();
+    const stop = el => {
+      if (el === hero) {
+        const c = $('.stage canvas', hero); if (!c || !c.width) return null;
+        if (!pictures.has(el)) { pictures.set(el, movie.paint([c])); } return { slug: '', tex: pictures.get(el), quads: [quad(box(c))], uv: [0, 0, 1, 1], words: wordsIn($('.hello', hero)), lift: 2.6, ink: rgb(getComputedStyle(document.body).color), edge: 0 };
+      }
+      const s = el, kind = s.classList[1], imgs = $$('.pics > img', s), slug = s.id, live = kind === 'demo' ? $('.signals canvas', s) : null;
+      if (!live && (!imgs.length || imgs.some(i => !i.complete || !i.naturalWidth || (i.src.startsWith('http') && new URL(i.src).origin !== location.origin)))) return null;
+      if (!pictures.has(s)) pictures.set(s, movie.paint(live ? [live] : imgs));
+      const o = { slug, tex: pictures.get(s), uv: [0, 0, 1, 1], words: wordsOf(s), quads: null, ink: s.ink ||= rgb(getComputedStyle(s).color), edge: s.getBoundingClientRect().top }, wide = !small.matches, p = parseFloat(s.style.getPropertyValue('--p') || 1);
+      if (live) { const b = box(live), k = Math.min(b.w / 720, b.h / 560); o.quads = [quad({ x: b.x + (b.w - 720 * k) / 2, y: b.y + (b.h - 560 * k) / 2, w: 720 * k, h: 560 * k })]; return o; }
+      if (kind === 'pair') { o.quads = imgs.map(i => quad(box(i))); return o; }
+      if (wide && kind === 'tour') { const b = box($('.pics', s)), z = 2.5 - 1.5 * p, v = crop(b, imgs[0]); o.quads = [quad(b)]; o.uv = [(0.08 + 0.7 * p) * (1 - 1 / z) * v[2], (0.34 + 0.4 * p) * (1 - 1 / z) * v[3], v[2] / z, v[3] / z]; return o; }
+      if (wide && kind === 'stand') {
+        // The same tilt as the style sheet, worked out by hand so the characters land exactly on the leaning picture.
+        const i = imgs[0], f = box($('.pics', s)), W = i.offsetWidth, H = i.offsetHeight, turn = 64 * (1 - p) * Math.PI / 180, z = 0.74 + 0.26 * p, ox = f.x + f.w / 2, oy = f.y + f.h / 2, bx = f.x + i.offsetLeft + W / 2, by = f.y + i.offsetTop + H;
+        o.quads = [[[-W / 2, -H], [W / 2, -H], [-W / 2, 0], [W / 2, 0]].map(([x, y]) => { x *= z; y *= z; const d = y * Math.sin(turn), k = (1500 - d) / 1500, X = bx + x - ox, Y = by + y * Math.cos(turn) - oy; return [ox + X / k, oy + Y / k, k]; })]; o.uv = crop({ w: W, h: H }, i); return o;
+      }
+      const b = box(kind === 'slices' ? $('.pics', s) : imgs[0]); o.quads = [quad(b)]; o.uv = kind === 'slices' ? [0, 0, 1, 1] : crop(b, imgs[0]);
+      if (wide && kind === 'slices' && p < 1) o.cols = new Float32Array($$('.cut > div', s).map(d => parseFloat(d.style.getPropertyValue('--away')) / 100 * (1 - p)));
+      return o;
+    };
+    const face = el => el === hero ? $('.stage canvas', hero) : el.classList.contains('demo') ? $('.signals canvas', el) : $('.pics', el);
+    const fade = (el, v) => { const f = face(el); if (f && f.fade !== v) { f.fade = v; f.style.opacity = v; } };
+
     const measure = () => {
       vh = innerHeight; for (const s of sheets) s.style.top = Math.min(0, vh - s.offsetHeight) + 'px';
       let y = pile.getBoundingClientRect().top + scrollY; marks = [];
       for (const c of pile.children) { if (c.classList.contains('sheet')) marks.push({ s: c, y, h: c.offsetHeight, gap: c.nextElementSibling?.offsetHeight || 0 }); y += c.offsetHeight; }
+      // A flight begins when one picture has been seen and ends just after the next one is in place.
+      flights = []; if (movie) {
+        const stops = [{ s: hero }, ...marks].filter(m => m.s && face(m.s)).map(m => {
+          if (m.s === hero || small.matches) { const r = face(m.s).getBoundingClientRect(), mid = r.top + scrollY + r.height / 2; return { s: m.s, land: mid - vh * 0.66, leave: m.s === hero && !small.matches ? vh * 0.03 : Math.max(8, mid - vh * 0.3) }; }
+          const top = m.y + Math.max(0, m.h - vh); return { s: m.s, land: top + m.gap * 0.2, leave: top + m.gap * 0.84 };
+        });
+        for (let i = 1; i < stops.length; i++) flights.push({ from: stops[i - 1].s, to: stops[i].s, a: stops[i - 1].leave, b: Math.max(stops[i].land, stops[i - 1].leave + 60) });
+      }
       move();
     };
-    const aim = m => {
-      if (small.matches) { const b = ($('.pics', m.s) || m.s).getBoundingClientRect(); return { e: 1, p: clamp((vh * 0.98 - b.top) / (vh * 0.72)) }; }
-      const top = m.y + Math.max(0, m.h - vh); return { e: clamp((scrollY - m.y + vh) / vh), p: m.gap ? clamp((scrollY - top + vh * 0.12) / (m.gap * 0.86 + vh * 0.12)) : 1 };
+    const aim = (m, y) => {
+      if (small.matches) { if (movie && !m.s.classList.contains('name')) return [1, 1]; const b = ($('.pics', m.s) || m.s).getBoundingClientRect(); return [1, clamp((vh * 0.98 - b.top) / (vh * 0.72))]; }
+      const top = m.y + Math.max(0, m.h - vh), p = m.gap ? (y - top) / m.gap : 1; return [clamp((y - m.y + vh) / vh), m.gap ? clamp(movie ? (p - 0.22) / 0.5 : (p + 0.12) / 0.98) : 1];
     };
-    const frame = () => {
-      raf = 0; let busy = false, here = null;
+    const frame = now => {
+      raf = 0; let here = null; const real = scrollY;
+      // The scenes follow the scroll with a little weight, which hides the steps of a mouse wheel.
+      const d = real - shown; shown = shown < 0 || Math.abs(d) < 0.4 || Math.abs(d) > vh * 4 ? real : shown + d * 0.15; let busy = shown !== real;
       for (const m of marks) {
-        if (scrollY > m.y - vh * 0.5) here = m;
-        const near = scrollY > m.y - vh * 1.3 && scrollY < m.y + m.h + m.gap + vh * 1.3, v = state.get(m.s), t = aim(m);
-        // The picture follows the scroll with a little weight, which hides the steps of a mouse wheel.
-        for (const k of ['e', 'p']) { const d = t[k] - v[k]; if (Math.abs(d) < 0.0006) { if (d === 0) continue; v[k] = t[k]; } else if (!near || v[k] < 0) v[k] = t[k]; else { v[k] += d * 0.16; busy = true; } m.s.style.setProperty('--' + k, (k === 'p' ? ease(v[k]) : v[k]).toFixed(4)); }
+        if (real > m.y - vh * 0.5) here = m; if (real < m.y - vh * 1.6 || real > m.y + m.h + m.gap + vh * 1.6) { if (m.near === false) continue; m.near = false; } else m.near = true;
+        const [e, p] = aim(m, shown); m.s.style.setProperty('--e', e.toFixed(4)); m.s.style.setProperty('--p', ease(p).toFixed(4));
       }
-      if (rail) { rail.classList.toggle('on', !!here && scrollY < marks.at(-1).y + marks.at(-1).gap + vh * 0.5); if (here) { rail.style.cssText = here.s.style.cssText.replace(/top:[^;]+;?/, ''); for (const a of rail.children) a.toggleAttribute('aria-current', a.dataset.go === here.s.id); } }
-      if (busy) move();
+      if (movie && movie.dead) { movie = null; flights = []; for (const s of [hero, ...sheets]) if (s && face(s)) fade(s, 1); measure(); }
+      const f = flights.find(f => shown > f.a && shown < f.b); let drawn = false; if (hero) hero.flying = shown > (flights[0]?.a ?? 1e9);
+      if (movie) {
+        const t = f ? (shown - f.a) / (f.b - f.a) : 0; if (!f || f.from !== hero) { if (shown <= (flights[0]?.a ?? 0)) pictures.delete(hero); }
+        const A = f && stop(f.from), B = f && stop(f.to);
+        if (A && B) { movie.draw(A, B, t, now / 1000, mouse, clamp(Math.min(t / 0.05, (1 - t) / 0.06))); drawn = busy = true; } else movie.clear();
+        for (const x of flights) { const on = x === f && drawn; fade(x.from, on ? clamp(1 - t / 0.1) : flights.some(k => k.to === x.from && k === f && drawn) ? clamp((t - 0.9) / 0.1) : 1); }
+        const last = flights.at(-1); if (last) fade(last.to, last === f && drawn ? clamp((t - 0.9) / 0.1) : 1);
+      }
+      if (rail && marks.length) { rail.classList.toggle('on', !!here && real < marks.at(-1).y + marks.at(-1).gap + vh * 0.5); if (here) { rail.style.cssText = here.s.style.cssText.replace(/top:[^;]+;?/, ''); for (const a of rail.children) a.toggleAttribute('aria-current', a.dataset.go === here.s.id); } }
+      if (mouse[2] > 0 && now - moved > 120) { mouse[2] = Math.max(0, mouse[2] - 0.04); }
+      if (busy && !document.hidden) move();
     };
     const move = () => { if (!raf) raf = requestAnimationFrame(frame); };
+    document.addEventListener('visibilitychange', move);
+    if (!still) Promise.all([samples, document.fonts.load('700 60px Mono').catch(() => {})]).then(([code]) => {
+      movie = film(code); if (!movie) return; document.body.append(movie.canvas); pile.classList.add('filmed'); for (const i of $$('.pics > img', pile)) { i.loading = 'eager'; if (!i.complete) i.addEventListener('load', move); }
+      addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouse = [e.clientX, e.clientY, 1]; moved = performance.now(); } }, { passive: true }); measure();
+    });
     const startOf = s => marks.find(m => m.s === s)?.y ?? 0;
     // A jump lands where the scene has finished, so the visitor sees the project and not its first frame.
-    const jump = s => { const m = marks.find(x => x.s === s), y = startOf(s) + (small.matches ? 0 : Math.max(0, m.h - vh) + m.gap * 0.84); scrollTo({ top: y + 1, behavior: still ? 'auto' : 'smooth' }); };
+    const jump = s => { const m = marks.find(x => x.s === s), y = startOf(s) + (small.matches ? 0 : Math.max(0, m.h - vh) + m.gap * 0.77); scrollTo({ top: y + 1, behavior: still ? 'auto' : 'smooth' }); };
     for (const a of $$('[data-pick], [data-go]')) a.onclick = e => { const s = document.getElementById(a.dataset.pick || a.dataset.go); if (!s || e.ctrlKey || e.metaKey) return; e.preventDefault(); jump(s); history.replaceState(null, '', '#' + s.id); };
-    for (const m of sheets) m.addEventListener('focusin', e => { const k = marks.find(x => x.s === m); if (e.target.matches(':focus-visible') && !small.matches && (scrollY < k.y - 4 || scrollY > k.y + k.h - vh + k.gap + vh * 0.3)) scrollTo({ top: k.y + Math.max(0, k.h - vh) + k.gap * 0.84 }); });
+    for (const m of sheets) m.addEventListener('focusin', e => { const k = marks.find(x => x.s === m); if (e.target.matches(':focus-visible') && !small.matches && (scrollY < k.y - 4 || scrollY > k.y + k.h - vh + k.gap + vh * 0.3)) scrollTo({ top: k.y + Math.max(0, k.h - vh) + k.gap * 0.77 }); });
     addEventListener('scroll', move, { passive: true }); addEventListener('resize', measure); addEventListener('load', measure); new ResizeObserver(measure).observe(pile); document.fonts.ready.then(measure); measure();
     const wanted = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1))); if (wanted && wanted.matches('.sheet')) addEventListener('load', () => setTimeout(() => jump(wanted), 60));
   }
