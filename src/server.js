@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as git from './git.js';
 import * as view from './views.js';
 import { site, save, find, goodSlug, goodLink, setPassword, checkPassword, blocked, newSession, validSession } from './store.js';
+import { checkReleases } from './releases.js';
 import { outline, lines, markdown, isBinary, parsePatch } from './code.js';
 
 const PORT = +process.env.PORT || 3100, BASE = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
@@ -195,7 +196,8 @@ const projectSettings = async (ctx, c) => {
     catch (e) { console.error('pull', p.slug, e.message); return show({ error: /rejected/.test(e.message) ? 'Some branches have different commits here and on GitHub, so those were left alone.' : "GitHub couldn't be reached, or the project there isn't public." }, 502); }
   }
   const d = read(f), error = wrong(d); if (error) return show({ error }, 400);
-  Object.assign(p, d); save();
+  if (p.source !== d.source) delete p.release;
+  Object.assign(p, d); save(); if (process.env.NODE_ENV === 'production') checkReleases();
   if (f.branch && c.refs.some(r => !r.tag && r.name === f.branch)) { await git.setHead(p.slug, f.branch); c.ref = f.branch; }
   show({ done: 'Changes saved.' });
 };
@@ -258,6 +260,7 @@ const handle = async (req, res) => {
 
 const serve = () => {
   for (const p of site.projects) if (p.busy) { if (p.source) copyIn(p); else delete p.busy; }
+  if (process.env.NODE_ENV === 'production') { checkReleases(); setInterval(checkReleases, 3 * 3600e3).unref(); }
   const server = http.createServer((req, res) => handle(req, res).catch(e => {
     if (!(e instanceof Stop) && !(e instanceof git.Busy)) console.error(req.method, req.url.split('?')[0], e.message);
     if (res.headersSent) return res.destroy();
@@ -278,10 +281,10 @@ if (cmd === 'password') {
   const seed = JSON.parse(fs.readFileSync(process.argv[3], 'utf8')); let failed = 0;
   if (!site.projects.length) { Object.assign(site.owner, seed.owner); save(); }
   if (site.owner.email === undefined) { site.owner.email = seed.owner.email; save(); }
-  for (const { branch, ...s } of seed.projects) {
+  for (const { branch, oldLink, ...s } of seed.projects) {
     let p = find(s.slug);
     // Projects added by an older version get the new settings. Anything the owner has chosen stays.
-    if (p) { for (const k of ['colour', 'pictures', 'demo']) if (p[k] === undefined && s[k] !== undefined) p[k] = s[k]; save(); }
+    if (p) { for (const k of ['colour', 'pictures', 'demo']) if (p[k] === undefined && s[k] !== undefined) p[k] = s[k]; if (oldLink && p.link === oldLink) p.link = s.link; save(); }
     if (p && !p.problem && !p.busy && fs.existsSync(git.dirOf(p.slug))) continue;
     if (!p) { if (site.seeded?.includes(s.slug)) continue; p = { public: true, tags: [], added: Date.now(), ...s }; site.projects.push(p); }
     process.stdout.write(`  ${p.name} ... `); await copyIn(p, branch); if (p.problem) failed++; else (site.seeded ??= []).push(p.slug); save(); console.log(p.problem ? 'could not be copied' : 'done');

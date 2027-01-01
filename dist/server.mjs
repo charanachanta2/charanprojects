@@ -19420,11 +19420,11 @@ function getAtomFeed(feedRoot, items) {
       if (href2) {
         entry2.link = href2;
       }
-      const description = fetch("summary", children) || fetch("content", children);
+      const description = fetch2("summary", children) || fetch2("content", children);
       if (description) {
         entry2.description = description;
       }
-      const pubDate = fetch("published", children) || fetch("updated", children);
+      const pubDate = fetch2("published", children) || fetch2("updated", children);
       if (pubDate) {
         entry2.pubDate = new Date(pubDate);
       }
@@ -19438,7 +19438,7 @@ function getAtomFeed(feedRoot, items) {
     feed.link = href;
   }
   addConditionally(feed, "description", "subtitle", childs);
-  const updated = fetch("updated", childs);
+  const updated = fetch2("updated", childs);
   if (updated) {
     feed.updated = new Date(updated);
   }
@@ -19527,7 +19527,7 @@ function getRssFeed(feedRoot, items) {
       addConditionally(entry2, "title", "title", children);
       addConditionally(entry2, "link", "link", children);
       addConditionally(entry2, "description", "description", children);
-      const pubDate = fetch("pubDate", children) || fetch("dc:date", children);
+      const pubDate = fetch2("pubDate", children) || fetch2("dc:date", children);
       if (pubDate)
         entry2.pubDate = new Date(pubDate);
       return entry2;
@@ -19536,7 +19536,7 @@ function getRssFeed(feedRoot, items) {
   addConditionally(feed, "title", "title", childs);
   addConditionally(feed, "link", "link", childs);
   addConditionally(feed, "description", "description", childs);
-  const updated = fetch("lastBuildDate", childs);
+  const updated = fetch2("lastBuildDate", childs);
   if (updated) {
     feed.updated = new Date(updated);
   }
@@ -19582,7 +19582,7 @@ function getAtomLink(nodes) {
   }
   return first?.attribs["href"];
 }
-function fetch(tagName, where, shouldRecurse = false) {
+function fetch2(tagName, where, shouldRecurse = false) {
   return trimCopy(textContent(getElementsByTagName(tagName, where, shouldRecurse, 1)));
 }
 function trimCopy(text2) {
@@ -19590,7 +19590,7 @@ function trimCopy(text2) {
   return trimmed.length === text2.length ? trimmed : ` ${trimmed}`.slice(1);
 }
 function addConditionally(object, property, tagName, where, shouldRecurse = false) {
-  const value = fetch(tagName, where, shouldRecurse);
+  const value = fetch2(tagName, where, shouldRecurse);
   if (value)
     object[property] = value;
 }
@@ -31713,6 +31713,38 @@ var validSession = (c) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b) && +v > Date.now();
 };
 
+// src/releases.js
+var inStore = (p) => /^https:\/\/apps\.microsoft\.com\//.test(p.link || "");
+var look = async (p) => {
+  const r = await fetch(`https://api.github.com/repos/${p.source.slice("https://github.com/".length)}/releases/latest`, { headers: { "user-agent": "charanprojects", accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(1e4) });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error("GitHub answered " + r.status);
+  const d = await r.json(), prefix = p.source.toLowerCase() + "/releases/";
+  if (typeof d.html_url !== "string" || !d.html_url.toLowerCase().startsWith(prefix)) throw new Error("unexpected address");
+  return { url: d.html_url, tag: String(d.tag_name).slice(0, 40), time: Date.parse(d.published_at) / 1e3 || 0 };
+};
+var checkReleases = async () => {
+  let changed = false;
+  for (const p of [...site.projects]) {
+    if (!p.source || !GITHUB.test(p.source) || inStore(p)) {
+      if (p.release) {
+        delete p.release;
+        changed = true;
+      }
+      continue;
+    }
+    try {
+      const was = JSON.stringify(p.release), now = await look(p);
+      if (now) p.release = now;
+      else delete p.release;
+      changed ||= was !== JSON.stringify(p.release);
+    } catch (e) {
+      console.error("release", p.slug, e.message);
+    }
+  }
+  if (changed) save();
+};
+
 // src/views.js
 var Raw = class {
   constructor(s) {
@@ -31760,7 +31792,7 @@ ${rows.length > 0 && h`<ul class="pick" aria-label="Projects">${rows.map(({ p })
 <div class="stage"><canvas role="img" aria-label="A portrait of ${site.owner.name}, drawn with characters from the code of these projects"></canvas><noscript><img src="/assets/portrait.webp" alt=""></noscript><p class="cap"><span aria-hidden="true"></span><button type="button" class="hold">Pause</button></p></div></section>
 ${rows.length ? h`<nav class="rail" aria-label="Jump to a project">${rows.map(({ p }) => h`<a href="#${p.slug}" data-go="${p.slug}"><span>${p.name}</span></a>`)}</nav><div class="sheets">${withScenes(rows).map(({ p, ref, o, last, scene }, i) => h`<section id="${p.slug}" aria-label="${p.name}" class="sheet ${scene}" style="${paint(p)}">${scene === "name" && h`<p class="big" aria-hidden="true">${p.name}</p>`}<div class="say"><h2><a href="/${p.slug}">${p.name}</a></h2><p>${p.description}</p>${!p.public && h`<p class="hidden">Hidden. Only you can see this.</p>`}
 ${p.tags.length > 0 && h`<ul class="made">${p.tags.map((t) => h`<li>${t}</li>`)}</ul>`}
-<p class="do"><a class="main" href="/${p.slug}">See the code</a>${p.link && h`<a href="${p.link}" rel="noopener">Try it</a>`}</p>
+<p class="do"><a class="main" href="/${p.slug}">See the code</a>${p.link && h`<a href="${p.link}" rel="noopener">${inStore(p) ? "Get it from Microsoft Store" : "Try it"}</a>`}${p.release && h`<a href="${p.release.url}" rel="noopener">Download latest release</a>`}</p>
 ${p.busy ? h`<p class="note">Copying from GitHub. Reload in a minute.</p>` : p.problem ? h`<p class="note">${owner ? p.problem : "Coming soon."}</p>` : !ref ? h`<p class="note">No code yet.</p>` : last && h`<p class="note">Updated ${date(last.time)}</p>`}
 ${owner && h`<form class="move" method="post" action="/order"><input type="hidden" name="slug" value="${p.slug}"><button name="by" value="-1" ${i === 0 && raw("disabled")} aria-label="Move ${p.name} up">Up</button><button name="by" value="1" ${i === rows.length - 1 && raw("disabled")} aria-label="Move ${p.name} down">Down</button><a href="/${p.slug}/settings">Settings</a></form>`}</div>
 ${p.demo === "signals" ? signals : p.pictures?.length > 0 && h`<a class="pics" href="/${p.slug}" tabindex="-1" aria-hidden="true">${p.pictures.map((s) => h`<img src="${pictureUrl(p, ref, s)}" alt="" ${i > 0 && raw('loading="lazy"')} decoding="async">`)}</a>`}
@@ -31791,7 +31823,7 @@ ${items.map((i) => {
   const l = last[i.path], name = i.path.split("/").pop();
   return h`<tr><td>${i.type === "commit" ? h`<span>${name}</span>` : h`<a class="${i.type === "tree" ? "dir" : ""}" href="/${c.p.slug}/${i.type === "tree" ? "tree" : "file"}/${enc(c.ref)}/${enc(i.path)}">${name}${i.type === "tree" && "/"}</a>`}</td><td>${l && h`<a href="/${c.p.slug}/commit/${l.sha}">${l.subject}</a>`}</td><td>${l && date(l.time)}</td></tr>`;
 })}</tbody></table></div>
-${!path4 && h`<aside aria-label="About this project">${legend(outline2)}<dl><div><dt>Commits</dt><dd><a href="/${c.p.slug}/commits/${enc(c.ref)}">${count.toLocaleString("en-IN")}</a></dd></div><div><dt>Source files</dt><dd>${outline2.files.toLocaleString("en-IN")}</dd></div>${c.p.link && h`<div><dt>Try it</dt><dd><a href="${c.p.link}" rel="noopener">${new URL(c.p.link).hostname.replace(/^www\./, "")}</a></dd></div>`}${c.p.source && h`<div><dt>Also on</dt><dd><a href="${c.p.source}" rel="noopener">GitHub</a></dd></div>`}</dl>${c.p.tags.length > 0 && h`<ul class="tags">${c.p.tags.map((t) => h`<li>${t}</li>`)}</ul>`}</aside>`}</div>
+${!path4 && h`<aside aria-label="About this project">${legend(outline2)}<dl><div><dt>Commits</dt><dd><a href="/${c.p.slug}/commits/${enc(c.ref)}">${count.toLocaleString("en-IN")}</a></dd></div><div><dt>Source files</dt><dd>${outline2.files.toLocaleString("en-IN")}</dd></div>${c.p.link && h`<div><dt>${inStore(c.p) ? "Get it" : "Try it"}</dt><dd><a href="${c.p.link}" rel="noopener">${inStore(c.p) ? "Microsoft Store" : new URL(c.p.link).hostname.replace(/^www\./, "")}</a></dd></div>`}${c.p.release && h`<div><dt>Download</dt><dd><a href="${c.p.release.url}" rel="noopener">Latest release</a><br>${date(c.p.release.time)}</dd></div>`}${c.p.source && h`<div><dt>Also on</dt><dd><a href="${c.p.source}" rel="noopener">GitHub</a></dd></div>`}</dl>${c.p.tags.length > 0 && h`<ul class="tags">${c.p.tags.map((t) => h`<li>${t}</li>`)}</ul>`}</aside>`}</div>
 ${readme && h`<article class="readme">${raw(readme)}</article>`}`);
 var file = (c, { path: path4, item, rows, html: html3, image, note, outline: outline2, plain }) => frame(c, "code", h`${drawing(c.p, c.ref, outline2, path4)}
 <div class="bar">${branchMenu(c, "file", path4)}${crumbs(c, path4, true)}<span class="acts">${html3 ? h`<a href="?plain=1">Show source</a>` : plain && h`<a href="?">Show formatted</a>`}<a href="/${c.p.slug}/commits/${enc(c.ref)}/${enc(path4)}">History</a><a href="/${c.p.slug}/raw/${enc(c.ref)}/${enc(path4)}">Raw</a></span></div>
@@ -32120,8 +32152,10 @@ var projectSettings = async (ctx, c) => {
   }
   const d = read(f), error = wrong(d);
   if (error) return show({ error }, 400);
+  if (p.source !== d.source) delete p.release;
   Object.assign(p, d);
   save();
+  if (process.env.NODE_ENV === "production") checkReleases();
   if (f.branch && c.refs.some((r) => !r.tag && r.name === f.branch)) {
     await setHead(p.slug, f.branch);
     c.ref = f.branch;
@@ -32213,6 +32247,10 @@ var serve = () => {
     if (p.source) copyIn(p);
     else delete p.busy;
   }
+  if (process.env.NODE_ENV === "production") {
+    checkReleases();
+    setInterval(checkReleases, 3 * 36e5).unref();
+  }
   const server = http.createServer((req, res) => handle(req, res).catch((e) => {
     if (!(e instanceof Stop) && !(e instanceof Busy)) console.error(req.method, req.url.split("?")[0], e.message);
     if (res.headersSent) return res.destroy();
@@ -32256,10 +32294,11 @@ if (cmd === "password") {
     site.owner.email = seed.owner.email;
     save();
   }
-  for (const { branch, ...s } of seed.projects) {
+  for (const { branch, oldLink, ...s } of seed.projects) {
     let p = find2(s.slug);
     if (p) {
       for (const k of ["colour", "pictures", "demo"]) if (p[k] === void 0 && s[k] !== void 0) p[k] = s[k];
+      if (oldLink && p.link === oldLink) p.link = s.link;
       save();
     }
     if (p && !p.problem && !p.busy && fs3.existsSync(dirOf(p.slug))) continue;
