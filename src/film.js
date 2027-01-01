@@ -8,7 +8,7 @@ uniform float t, time, dpr, lift, cols[18], colsOn, glow, edge, lines; uniform v
 out vec4 tint; flat out float glyph; out float block;
 vec2 at(vec3 q[8], vec2 l, int k) { vec3 p = mix(mix(q[k], q[k + 1], l.x), mix(q[k + 2], q[k + 3], l.x), l.y); return p.xy / p.z; }
 // The lines of code pass behind the words: they fade out softly around them.
-float behind(vec2 p, vec4 w) { if (w.z <= w.x) return 1.; vec2 d = max(w.xy - p, p - w.zw); return smoothstep(-2., 26., max(d.x, d.y)); }
+float behind(vec2 p, vec4 w) { if (w.z <= w.x) return 1.; vec2 d = max(w.xy - p, p - w.zw); return smoothstep(6., 110., max(d.x, d.y)); }
 void main() {
   int k = g.x >= .5 ? 4 : 0; vec2 h = vec2(fract(g.x * 2.), g.y), la = split.x > .5 ? h : g, lb = split.y > .5 ? h : g;
   float gone = 1.; vec2 lc = lb; if (colsOn > .5) { lc.y += cols[int(min(17., g.x * 18.))]; gone = step(lc.y, 1.); }
@@ -23,12 +23,12 @@ void main() {
   vec2 m = vec2(x, y);
 
   float late = (1. - u) * .55 + g.x * .45, q = clamp((t - late * .24) / .76, 0., 1.);
-  float e0 = smoothstep(.0, .36, q), e1 = smoothstep(.64, 1., q), mid = e0 * (1. - e1);
+  float e0 = smoothstep(.0, .3, q), e1 = smoothstep(.5, .9, q), mid = e0 * (1. - e1);
   vec2 p = mix(mix(a, m, e0), b, e1);
   vec2 off = p - mouse.xy; float ml = length(off); if (mouse.z > 0. && ml < 120.) p += off / max(ml, 1.) * (120. - ml) * .6 * mouse.z * mid;
 
   vec3 ink = p.y < edge ? ink0 : ink1; float keep = mod(row, skip) < .5 ? 1. : 1. - smoothstep(.15, .7, mid);
-  vec4 c = mix(c0, c1, step(.5, q)); tint = vec4(mix(c.rgb, ink, smoothstep(.25, .8, mid)), mix(c.a, 1., smoothstep(.2, .8, mid)) * keep * glow * (p.y < edge ? behind(p, W[0]) * behind(p, W[1]) : 1.) * behind(p, W[2]) * behind(p, W[3]));
+  vec4 c = mix(c0, c1, step(.5, q)); tint = vec4(mix(c.rgb, ink, smoothstep(.25, .8, mid)), mix(c.a, 1., smoothstep(.2, .8, mid)) * keep * glow * mix(1., .3, smoothstep(.3, .9, mid)) * (p.y < edge ? behind(p, W[0]) * behind(p, W[1]) : 1.) * behind(p, W[2]) * behind(p, W[3]));
   glyph = q < .5 ? ca : cb; block = lift > 1. && q < .5 ? 0. : 1. - smoothstep(.0, .1, mid);
   float s0 = max(cell0.x / .62, cell0.y), s1 = max(cell1.x / .62, cell1.y), sm = pitch / .6;
   gl_PointSize = clamp(mix(mix(s0, sm, e0), s1, e1) * 1.32, 3., 48.) * dpr; gl_Position = vec4(p / res * vec2(2., -2.) + vec2(-1., 1.), 0., 1.); if (tint.a < .02) gl_Position = vec4(2., 2., 2., 1.);
@@ -73,7 +73,7 @@ export const film = code => {
       gl.bindBuffer(gl.ARRAY_BUFFER, words(from.slug)); gl.vertexAttribPointer(la, 1, gl.UNSIGNED_BYTE, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, words(to.slug)); gl.vertexAttribPointer(lb, 1, gl.UNSIGNED_BYTE, false, 0, 0);
       [from.tex, to.tex, atlas].forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x); });
       gl.uniform3fv(U('A'), flat(from.quads)); gl.uniform3fv(U('B'), flat(to.quads)); gl.uniform4fv(U('ua'), from.uv); gl.uniform4fv(U('ub'), to.uv); gl.uniform4fv(U('W'), [...(from.words || nothing), ...(to.words || nothing)]);
-      gl.uniform2f(U('split'), +(from.quads.length > 1), +(to.quads.length > 1)); gl.uniform2fv(U('cell0'), cellOf(from)); gl.uniform2fv(U('cell1'), cellOf(to)); gl.uniform2f(U('res'), w, h); gl.uniform2f(U('grid'), COLS, ROWS); gl.uniform1f(U('lines'), Math.max(14, Math.round(h / (phone ? 34 : 31)))); gl.uniform1f(U('edge'), to.edge); gl.uniform3fv(U('ink0'), from.ink); gl.uniform3fv(U('ink1'), to.ink);
+      gl.uniform2f(U('split'), +(from.quads.length > 1), +(to.quads.length > 1)); gl.uniform2fv(U('cell0'), cellOf(from)); gl.uniform2fv(U('cell1'), cellOf(to)); gl.uniform2f(U('res'), w, h); gl.uniform2f(U('grid'), COLS, ROWS); gl.uniform1f(U('lines'), Math.max(8, Math.round(h / (phone ? 62 : 60)))); gl.uniform1f(U('edge'), to.edge); gl.uniform3fv(U('ink0'), from.ink); gl.uniform3fv(U('ink1'), to.ink);
       gl.uniform1f(U('t'), t); gl.uniform1f(U('time'), time); gl.uniform1f(U('dpr'), dpr); gl.uniform1f(U('lift'), from.lift || 1); gl.uniform1f(U('glow'), glow); gl.uniform1f(U('colsOn'), to.cols ? 1 : 0); gl.uniform1fv(U('cols'), to.cols || new Float32Array(18)); gl.uniform3fv(U('mouse'), mouse);
       gl.drawArrays(gl.POINTS, 0, N);
     },

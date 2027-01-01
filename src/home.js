@@ -197,7 +197,7 @@ import { film } from './film.js';
       flights = []; if (movie) {
         const stops = [{ s: hero }, ...marks].filter(m => m.s && face(m.s)).map(m => {
           if (m.s === hero || small.matches) { const r = face(m.s).getBoundingClientRect(), mid = r.top + scrollY + r.height / 2; return { s: m.s, land: mid - vh * 0.66, leave: m.s === hero && !small.matches ? vh * 0.03 : Math.max(8, mid - vh * 0.3) }; }
-          const top = m.y + Math.max(0, m.h - vh); return { s: m.s, land: top + m.gap * 0.2, leave: top + m.gap * 0.84 };
+          const top = m.y + Math.max(0, m.h - vh); return { s: m.s, land: top + m.gap * 0.1, leave: top + m.gap * 0.9 };
         });
         for (let i = 1; i < stops.length; i++) flights.push({ from: stops[i - 1].s, to: stops[i].s, a: stops[i - 1].leave, b: Math.max(stops[i].land, stops[i - 1].leave + 60) });
       }
@@ -205,7 +205,7 @@ import { film } from './film.js';
     };
     const aim = (m, y) => {
       if (small.matches) { if (movie && !m.s.classList.contains('name')) return [1, 1]; const b = ($('.pics', m.s) || m.s).getBoundingClientRect(); return [1, clamp((vh * 0.98 - b.top) / (vh * 0.72))]; }
-      const top = m.y + Math.max(0, m.h - vh), p = m.gap ? (y - top) / m.gap : 1; return [clamp((y - m.y + vh) / vh), m.gap ? clamp(movie ? (p - 0.22) / 0.5 : (p + 0.12) / 0.98) : 1];
+      const top = m.y + Math.max(0, m.h - vh), p = m.gap ? (y - top) / m.gap : 1; return [clamp((y - m.y + vh) / vh), m.gap ? clamp(movie ? (p - 0.12) / 0.5 : (p + 0.12) / 0.98) : 1];
     };
     const frame = now => {
       raf = 0; let here = null; const real = scrollY;
@@ -221,8 +221,8 @@ import { film } from './film.js';
         const t = f ? (shown - f.a) / (f.b - f.a) : 0; if (!f || f.from !== hero) { if (shown <= (flights[0]?.a ?? 0)) pictures.delete(hero); }
         const A = f && stop(f.from), B = f && stop(f.to);
         if (A && B) { movie.draw(A, B, t, now / 1000, mouse, clamp(Math.min(t / 0.05, (1 - t) / 0.06))); drawn = busy = true; } else movie.clear();
-        for (const x of flights) { const on = x === f && drawn; fade(x.from, on ? clamp(1 - t / 0.1) : flights.some(k => k.to === x.from && k === f && drawn) ? clamp((t - 0.9) / 0.1) : 1); }
-        const last = flights.at(-1); if (last) fade(last.to, last === f && drawn ? clamp((t - 0.9) / 0.1) : 1);
+        for (const x of flights) { const on = x === f && drawn; fade(x.from, on ? clamp(1 - t / 0.1) : flights.some(k => k.to === x.from && k === f && drawn) ? clamp((t - 0.8) / 0.14) : 1); }
+        const last = flights.at(-1); if (last) fade(last.to, last === f && drawn ? clamp((t - 0.8) / 0.14) : 1);
       }
       if (rail && marks.length) { rail.classList.toggle('on', !!here && real < marks.at(-1).y + marks.at(-1).gap + vh * 0.5); if (here) { rail.style.cssText = here.s.style.cssText.replace(/top:[^;]+;?/, ''); for (const a of rail.children) a.toggleAttribute('aria-current', a.dataset.go === here.s.id); } }
       if (mouse[2] > 0 && now - moved > 120) { mouse[2] = Math.max(0, mouse[2] - 0.04); }
