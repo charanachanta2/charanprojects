@@ -35,19 +35,24 @@ const signals = h`<div class="signals" data-signals><canvas width="720" height="
 <div class="readout"><table><thead><tr><th>Road</th><th>Cars</th><th>Priority</th><th>Green</th></tr></thead><tbody>${['North', 'South', 'East', 'West'].map(d => h`<tr><th scope="row"><button type="button">${d}</button></th><td>0</td><td>0</td><td>0s</td></tr>`)}</tbody></table>
 <p>This is the real formula, running live. Press a road to send it more cars.</p><button type="button" class="hold">Pause</button></div></div>`;
 
+/** Each project with a wide picture gets a different scene, in turn, so no two neighbours move alike. */
+const SCENES = ['open', 'stand', 'slices', 'name', 'tour', 'rise'];
+const withScenes = rows => { let n = 0; return rows.map(r => ({ ...r, scene: r.p.demo === 'signals' ? 'demo' : r.p.pictures?.length > 1 ? 'pair' : r.p.pictures?.length ? SCENES[n++ % SCENES.length] : 'none' })); };
+
 export const home = ({ rows, owner, totals }) => h`<section class="hero" data-hero="${JSON.stringify(rows.filter(r => r.p.public && r.ref).slice(0, 12).map(({ p }) => ({ slug: p.slug, name: p.name, colour: colourOf(p) })))}">
 <div class="hello"><h1>${site.owner.name}</h1>${site.owner.about && h`<p>${site.owner.about}</p>`}
 ${rows.length > 0 && h`<ul class="pick" aria-label="Projects">${rows.map(({ p }) => h`<li><a href="#${p.slug}" data-pick="${p.slug}" style="${paint(p)}">${p.name}</a></li>`)}</ul>`}</div>
 <div class="stage"><canvas role="img" aria-label="A portrait of ${site.owner.name}, drawn with characters from the code of these projects"></canvas><noscript><img src="/assets/portrait.webp" alt=""></noscript><p class="cap"><span aria-hidden="true"></span><button type="button" class="hold">Pause</button></p></div></section>
-${rows.length ? h`<ol class="sheets">${rows.map(({ p, ref, o, last }, i) => h`<li id="${p.slug}" class="sheet${p.demo === 'signals' ? ' demo' : p.pictures?.length > 1 ? ' pair' : p.pictures?.length ? ' wide' : ' none'}" style="${paint(p)}"><div class="say"><h2><a href="/${p.slug}">${p.name}</a></h2><p>${p.description}</p>${!p.public && h`<p class="hidden">Hidden. Only you can see this.</p>`}
+${rows.length ? h`<nav class="rail" aria-label="Jump to a project">${rows.map(({ p }) => h`<a href="#${p.slug}" data-go="${p.slug}"><span>${p.name}</span></a>`)}</nav><div class="sheets">${withScenes(rows).map(({ p, ref, o, last, scene }, i) => h`<section id="${p.slug}" aria-label="${p.name}" class="sheet ${scene}" style="${paint(p)}">${scene === 'name' && h`<p class="big" aria-hidden="true">${p.name}</p>`}<div class="say"><h2><a href="/${p.slug}">${p.name}</a></h2><p>${p.description}</p>${!p.public && h`<p class="hidden">Hidden. Only you can see this.</p>`}
 ${p.tags.length > 0 && h`<ul class="made">${p.tags.map(t => h`<li>${t}</li>`)}</ul>`}
 <p class="do"><a class="main" href="/${p.slug}">See the code</a>${p.link && h`<a href="${p.link}" rel="noopener">Try it</a>`}</p>
 ${p.busy ? h`<p class="note">Copying from GitHub. Reload in a minute.</p>` : p.problem ? h`<p class="note">${owner ? p.problem : 'Coming soon.'}</p>` : !ref ? h`<p class="note">No code yet.</p>` : last && h`<p class="note">Updated ${date(last.time)}</p>`}
 ${owner && h`<form class="move" method="post" action="/order"><input type="hidden" name="slug" value="${p.slug}"><button name="by" value="-1" ${i === 0 && raw('disabled')} aria-label="Move ${p.name} up">Up</button><button name="by" value="1" ${i === rows.length - 1 && raw('disabled')} aria-label="Move ${p.name} down">Down</button><a href="/${p.slug}/settings">Settings</a></form>`}</div>
 ${p.demo === 'signals' ? signals : p.pictures?.length > 0 && h`<a class="pics" href="/${p.slug}" tabindex="-1" aria-hidden="true">${p.pictures.map(s => h`<img src="${pictureUrl(p, ref, s)}" alt="" ${i > 0 && raw('loading="lazy"')} decoding="async">`)}</a>`}
-${ref && drawing(p, ref, o)}</li>`)}</ol>`
-  : h`<p class="empty">${owner ? h`No projects yet. <a href="/new">Add the first one</a>.` : 'No projects here yet.'}</p>`}
-<footer class="end">${site.owner.email && h`<h2>Say hello</h2><p class="mail"><a href="mailto:${site.owner.email}">${site.owner.email}</a><input id="mail" class="sr" readonly tabindex="-1" aria-hidden="true" value="${site.owner.email}"><button type="button" data-copy="mail">Copy</button></p>`}
+${ref && drawing(p, ref, o)}</section><div class="gap"></div>`)}${footer(rows, totals)}</div>`
+  : h`<p class="empty">${owner ? h`No projects yet. <a href="/new">Add the first one</a>.` : 'No projects here yet.'}</p>${footer(rows, totals)}`}`;
+
+const footer = (rows, totals) => h`<footer class="end">${site.owner.email && h`<h2>Say hello</h2><p class="mail"><a href="mailto:${site.owner.email}">${site.owner.email}</a><input id="mail" class="sr" readonly tabindex="-1" aria-hidden="true" value="${site.owner.email}"><button type="button" data-copy="mail">Copy</button></p>`}
 ${site.owner.links.length > 0 && h`<ul class="links">${site.owner.links.map(l => h`<li><a href="${l.url}" rel="me noopener">${l.name}</a></li>`)}</ul>`}
 ${totals.files > 0 && h`<p class="sum">${plural(rows.length, 'project')}, ${plural(totals.files, 'source file')} and ${plural(totals.commits, 'commit')}, served from my own git server.</p>`}</footer>`;
 
