@@ -13,7 +13,7 @@ const SECURE = BASE.startsWith('https:'), COOKIE = SECURE ? '__Host-owner' : 'ow
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets');
 const VERSION = process.env.BUILD_ID || (fs.existsSync(ASSETS) ? Math.round(fs.statSync(path.join(ASSETS, 'style.css')).mtimeMs).toString(36) : 'dev');
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
-const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp' };
 const IMAGES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', ico: 'image/x-icon', svg: 'image/svg+xml', avif: 'image/avif' };
 
 class Stop extends Error { constructor(code, title, text) { super(title); Object.assign(this, { code, title, text }); } }
@@ -76,11 +76,26 @@ const home = async ctx => {
   const rows = await Promise.all(site.projects.filter(p => p.public || ctx.owner).map(async p => {
     try {
       const { top } = await ready(p); if (!top) return { p };
-      const [files, [last]] = await Promise.all([git.allFiles(p.slug, top.sha), git.commits(p.slug, top.sha, { count: 1 })]);
-      return { p, ref: top.name, o: outline(files), last };
+      const [files, [last], count] = await Promise.all([git.allFiles(p.slug, top.sha), git.commits(p.slug, top.sha, { count: 1 }), git.countCommits(p.slug, top.sha)]);
+      return { p, ref: top.name, o: outline(files), last, count };
     } catch (e) { if (e instanceof git.Busy) throw e; console.error(p.slug, e.message); return { p }; }
   }));
-  html(ctx, site.owner.name, view.home({ rows, owner: ctx.owner }), { desc: site.owner.about });
+  const totals = { files: rows.reduce((n, r) => n + (r.o?.files || 0), 0), commits: rows.reduce((n, r) => n + (r.count || 0), 0) };
+  html(ctx, site.owner.name, view.home({ rows, owner: ctx.owner, totals }), { desc: site.owner.about, front: true });
+};
+/** A stretch of each public project's own code, for the drawing at the top of the home page. */
+const samples = async ctx => {
+  const out = {};
+  for (const p of site.projects.filter(p => p.public).slice(0, 12)) {
+    const { top } = await ready(p); if (!top) continue;
+    out[p.slug] = await git.remember(`sample ${p.slug} ${top.sha}`, async () => {
+      const files = await git.allFiles(p.slug, top.sha), o = outline(files), main = o.langs[0]?.name;
+      const pick = o.bars.filter(b => b.lang === main && b.size < 120e3).sort((a, b) => b.size - a.size)[0] || o.bars[0]; if (!pick) return '';
+      const buf = await git.blob(p.slug, files.find(f => f.path === pick.path).sha, 130e3);
+      return buf.toString('utf8').replace(/[^\x21-\x7e]+/g, ' ').slice(0, 6000);
+    });
+  }
+  send(ctx.res, 200, JSON.stringify(out), { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' });
 };
 const README = /^readme(\.(md|markdown|txt))?$/i;
 const asMarkdown = async (c, item, dir) => {
@@ -148,8 +163,9 @@ const project = async (ctx, p, kind, segs) => {
 
 // ---------- owner only ----------
 const read = f => ({ name: (f.name || '').trim().slice(0, 60), description: (f.description || '').replace(/\s+/g, ' ').trim().slice(0, 300), tags: (f.tags || '').split(',').map(s => s.trim().slice(0, 30)).filter(Boolean).slice(0, 8),
-  link: (f.link || '').trim(), source: (f.source || '').trim().replace(/(\.git)?\/?$/, ''), public: f.public === 'on' });
-const wrong = d => !d.name ? 'Give the project a name.' : d.link && !goodLink(d.link) ? 'The link needs to start with https://.' : d.source && !git.GITHUB.test(d.source) ? 'The GitHub address should look like https://github.com/you/project.' : null;
+  link: (f.link || '').trim(), colour: /^#[0-9a-f]{6}$/i.test(f.colour || '') ? f.colour.toLowerCase() : '#2f57ff', pictures: (f.pictures || '').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 2), source: (f.source || '').trim().replace(/(\.git)?\/?$/, ''), public: f.public === 'on' });
+const goodPicture = s => s.length < 300 && (/^https:\/\/\S+$/.test(s) ? goodLink(s) : /^\/assets\/[a-z0-9-]+\.webp$/.test(s) || /^[^/:][^:?#]*\.(png|jpe?g|webp|gif|avif|svg)$/i.test(s));
+const wrong = d => d.pictures.some(s => !goodPicture(s)) ? 'Each picture should be a file in the project, such as docs/screen.png, or an address that starts with https://.' : !d.name ? 'Give the project a name.' : d.link && !goodLink(d.link) ? 'The link needs to start with https://.' : d.source && !git.GITHUB.test(d.source) ? 'The GitHub address should look like https://github.com/you/project.' : null;
 const copyIn = async (p, branch) => {
   p.busy = true; delete p.problem; save();
   try { await git.copyFrom(p.slug, p.source, branch); }
@@ -194,8 +210,9 @@ const profile = async ctx => {
   }
   const links = (f.links || '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, 8).map(l => { const i = l.lastIndexOf(' '); return { name: l.slice(0, i).trim().slice(0, 30), url: l.slice(i + 1) }; });
   if (!(f.name || '').trim()) return show({ error: 'Add your name.' }, 400);
+  if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return show({ error: "That email address doesn't look right." }, 400);
   if (links.some(l => !l.name || !goodLink(l.url))) return show({ error: 'Each link needs a name, a space, then an address that starts with https://.' }, 400);
-  Object.assign(site.owner, { name: f.name.trim().slice(0, 60), about: (f.about || '').replace(/\s+/g, ' ').trim().slice(0, 400), links }); save(); show({ done: 'Changes saved.' });
+  Object.assign(site.owner, { name: f.name.trim().slice(0, 60), about: (f.about || '').replace(/\s+/g, ' ').trim().slice(0, 400), links, email: (f.email || '').trim().slice(0, 120) }); save(); show({ done: 'Changes saved.' });
 };
 const signIn = async ctx => {
   if (ctx.req.method !== 'POST') return ctx.owner ? go(ctx.res, '/') : html(ctx, 'Owner sign in', view.login(), { index: false });
@@ -224,6 +241,7 @@ const handle = async (req, res) => {
   const cookie = (req.headers.cookie || '').split(/; */).find(c => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
   const ctx = { req, res, url, ip: ipOf(req), owner: validSession(cookie) };
   if (!a) return home(ctx);
+  if (a === 'samples.json' && !b) return samples(ctx);
   if (a === 'login' && !b) return signIn(ctx);
   if (['logout', 'new', 'settings', 'order'].includes(a) && !b) {
     if (!ctx.owner) return go(res, '/login');
@@ -259,8 +277,12 @@ if (cmd === 'password') {
 } else if (cmd === 'seed') {
   const seed = JSON.parse(fs.readFileSync(process.argv[3], 'utf8')); let failed = 0;
   if (!site.projects.length) { Object.assign(site.owner, seed.owner); save(); }
+  if (site.owner.email === undefined) { site.owner.email = seed.owner.email; save(); }
   for (const { branch, ...s } of seed.projects) {
-    let p = find(s.slug); if (p && !p.problem && !p.busy && fs.existsSync(git.dirOf(p.slug))) continue;
+    let p = find(s.slug);
+    // Projects added by an older version get the new settings. Anything the owner has chosen stays.
+    if (p) { for (const k of ['colour', 'pictures', 'demo']) if (p[k] === undefined && s[k] !== undefined) p[k] = s[k]; save(); }
+    if (p && !p.problem && !p.busy && fs.existsSync(git.dirOf(p.slug))) continue;
     if (!p) { if (site.seeded?.includes(s.slug)) continue; p = { public: true, tags: [], added: Date.now(), ...s }; site.projects.push(p); }
     process.stdout.write(`  ${p.name} ... `); await copyIn(p, branch); if (p.problem) failed++; else (site.seeded ??= []).push(p.slug); save(); console.log(p.problem ? 'could not be copied' : 'done');
   }

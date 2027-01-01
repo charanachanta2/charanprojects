@@ -13,10 +13,10 @@ export const size = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFix
 const plural = (n, w) => `${n.toLocaleString('en-IN')} ${w}${n === 1 ? '' : 's'}`;
 const cls = lang => 'l-' + lang.toLowerCase().replace(/\+/g, 'p').replace(/#/g, 'sharp');
 
-export const page = ({ title, body, owner, v, desc, index = true, wide }) => '<!doctype html>' + h`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+export const page = ({ title, body, owner, v, desc, index = true, wide, front }) => '<!doctype html>' + h`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title>${desc && h`<meta name="description" content="${desc}"><meta property="og:title" content="${title}"><meta property="og:description" content="${desc}">`}${!index && h`<meta name="robots" content="noindex">`}
-<meta name="color-scheme" content="light dark"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/style.css?${v}"><script src="/assets/client.js?${v}"></script></head>
-<body${wide ? raw(' class="wide"') : ''}><a class="skip" href="#main">Skip to content</a>
+<meta name="color-scheme" content="light dark"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/style.css?${v}"><script src="/assets/client.js?${v}"></script>${front && h`<script src="/assets/home.js?${v}" defer></script>`}</head>
+<body class="${front ? 'front' : wide ? 'wide' : ''}"><a class="skip" href="#main">Skip to content</a>
 <header class="top"><a class="mark" href="/">${site.owner.title || site.owner.name}</a><nav aria-label="Site">${owner ? h`<a href="/new">Add project</a><a href="/settings">Settings</a><form method="post" action="/logout"><button class="plain">Sign out</button></form>` : h`<a href="/login">Owner sign in</a>`}<button class="plain" data-theme-switch>Dark</button></nav></header>
 <main id="main">${body}</main></body></html>`;
 
@@ -25,17 +25,35 @@ const drawing = (p, ref, o, here) => o?.bars.length > 0 && h`<div class="files" 
   h`<a tabindex="-1" href="/${p.slug}/file/${enc(ref)}/${enc(b.path)}" class="${cls(b.lang)}${b.path === here ? ' here' : ''}" data-f="${b.path}" data-s="${size(b.size)}"><i style="height:${b.h}%"></i></a>`)}</div><p class="tip" aria-hidden="true"></p></div>`;
 const legend = o => o?.langs.length > 0 && h`<ul class="langs">${o.langs.slice(0, 4).filter(l => l.share >= 0.005).map(l => h`<li class="${cls(l.name)}"><i></i>${l.name} <span>${l.share > 0.995 ? 100 : (l.share * 100).toFixed(l.share < 0.1 ? 1 : 0)}%</span></li>`)}</ul>`;
 
-export const home = ({ rows, owner }) => h`<section class="intro"><h1>${site.owner.name}</h1>${site.owner.about && h`<p>${site.owner.about}</p>`}
-${site.owner.links.length > 0 && h`<ul class="links">${site.owner.links.map(l => h`<li><a href="${l.url}" rel="me noopener">${l.name}</a></li>`)}</ul>`}</section>
-${rows.length ? h`<ol class="projects">${rows.map(({ p, ref, o, last }, i) => h`<li><div class="say"><h2><a href="/${p.slug}">${p.name}</a></h2><p>${p.description}</p>${!p.public && h`<p class="hidden">Hidden. Only you can see this.</p>`}
-${owner && h`<form class="move" method="post" action="/order"><input type="hidden" name="slug" value="${p.slug}"><button name="by" value="-1" ${i === 0 && raw('disabled')} aria-label="Move ${p.name} up">Up</button><button name="by" value="1" ${i === rows.length - 1 && raw('disabled')} aria-label="Move ${p.name} down">Down</button></form>`}</div>
-<div class="show">${p.busy ? h`<p class="quiet">Copying from GitHub. Reload in a minute.</p>` : p.problem ? h`<p class="quiet">${owner ? p.problem : 'Coming soon.'}</p>` : ref ? drawing(p, ref, o) || h`<p class="quiet">${plural(o.files, 'source file')}</p>` : h`<p class="quiet">No code yet.</p>`}
-<div class="under">${legend(o)}${last && h`<p class="when">Updated ${date(last.time)}</p>`}</div></div></li>`)}</ol>`
-  : h`<p class="empty">${owner ? h`No projects yet. <a href="/new">Add the first one</a>.` : 'No projects here yet.'}</p>`}`;
+/** Black or white, whichever reads better on a colour. */
+const inkOn = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.24 ? '#000' : '#fff'; };
+const colourOf = p => p.colour || '#2f57ff';
+const paint = p => `--c:${colourOf(p)};--on:${inkOn(colourOf(p))}`;
+const pictureUrl = (p, ref, s) => /^(https:|\/assets\/)/.test(s) ? s : `/${p.slug}/raw/${enc(ref || 'main')}/${enc(s)}`;
+
+const signals = h`<div class="signals" data-signals><canvas width="720" height="560" role="img" aria-label="A road junction seen from above, with cars waiting at four sets of lights"></canvas>
+<div class="readout"><table><thead><tr><th>Road</th><th>Cars</th><th>Priority</th><th>Green</th></tr></thead><tbody>${['North', 'South', 'East', 'West'].map(d => h`<tr><th scope="row"><button type="button">${d}</button></th><td>0</td><td>0</td><td>0s</td></tr>`)}</tbody></table>
+<p>This is the real formula, running live. Press a road to send it more cars.</p><button type="button" class="hold">Pause</button></div></div>`;
+
+export const home = ({ rows, owner, totals }) => h`<section class="hero" data-hero="${JSON.stringify(rows.filter(r => r.p.public && r.ref).slice(0, 12).map(({ p }) => ({ slug: p.slug, name: p.name, colour: colourOf(p) })))}">
+<div class="hello"><h1>${site.owner.name}</h1>${site.owner.about && h`<p>${site.owner.about}</p>`}
+${rows.length > 0 && h`<ul class="pick" aria-label="Projects">${rows.map(({ p }) => h`<li><a href="#${p.slug}" data-pick="${p.slug}" style="${paint(p)}">${p.name}</a></li>`)}</ul>`}</div>
+<div class="stage"><canvas role="img" aria-label="A portrait of ${site.owner.name}, drawn with characters from the code of these projects"></canvas><noscript><img src="/assets/portrait.webp" alt=""></noscript><p class="cap"><span aria-hidden="true"></span><button type="button" class="hold">Pause</button></p></div></section>
+${rows.length ? h`<ol class="sheets">${rows.map(({ p, ref, o, last }, i) => h`<li id="${p.slug}" class="sheet${p.demo === 'signals' ? ' demo' : p.pictures?.length > 1 ? ' pair' : p.pictures?.length ? ' wide' : ' none'}" style="${paint(p)}"><div class="say"><h2><a href="/${p.slug}">${p.name}</a></h2><p>${p.description}</p>${!p.public && h`<p class="hidden">Hidden. Only you can see this.</p>`}
+${p.tags.length > 0 && h`<ul class="made">${p.tags.map(t => h`<li>${t}</li>`)}</ul>`}
+<p class="do"><a class="main" href="/${p.slug}">See the code</a>${p.link && h`<a href="${p.link}" rel="noopener">Try it</a>`}</p>
+${p.busy ? h`<p class="note">Copying from GitHub. Reload in a minute.</p>` : p.problem ? h`<p class="note">${owner ? p.problem : 'Coming soon.'}</p>` : !ref ? h`<p class="note">No code yet.</p>` : last && h`<p class="note">Updated ${date(last.time)}</p>`}
+${owner && h`<form class="move" method="post" action="/order"><input type="hidden" name="slug" value="${p.slug}"><button name="by" value="-1" ${i === 0 && raw('disabled')} aria-label="Move ${p.name} up">Up</button><button name="by" value="1" ${i === rows.length - 1 && raw('disabled')} aria-label="Move ${p.name} down">Down</button><a href="/${p.slug}/settings">Settings</a></form>`}</div>
+${p.demo === 'signals' ? signals : p.pictures?.length > 0 && h`<a class="pics" href="/${p.slug}" tabindex="-1" aria-hidden="true">${p.pictures.map(s => h`<img src="${pictureUrl(p, ref, s)}" alt="" ${i > 0 && raw('loading="lazy"')} decoding="async">`)}</a>`}
+${ref && drawing(p, ref, o)}</li>`)}</ol>`
+  : h`<p class="empty">${owner ? h`No projects yet. <a href="/new">Add the first one</a>.` : 'No projects here yet.'}</p>`}
+<footer class="end">${site.owner.email && h`<h2>Say hello</h2><p class="mail"><a href="mailto:${site.owner.email}">${site.owner.email}</a><input id="mail" class="sr" readonly tabindex="-1" aria-hidden="true" value="${site.owner.email}"><button type="button" data-copy="mail">Copy</button></p>`}
+${site.owner.links.length > 0 && h`<ul class="links">${site.owner.links.map(l => h`<li><a href="${l.url}" rel="me noopener">${l.name}</a></li>`)}</ul>`}
+${totals.files > 0 && h`<p class="sum">${plural(rows.length, 'project')}, ${plural(totals.files, 'source file')} and ${plural(totals.commits, 'commit')}, served from my own git server.</p>`}</footer>`;
 
 const frame = (c, tab, inner) => {
   const { p, ref, owner } = c, t = (id, href, name) => h`<a href="${href}" ${id === tab && raw('aria-current="page"')}>${name}</a>`;
-  return h`<section class="project"><h1><a href="/${p.slug}">${p.name}</a></h1><p class="what">${p.description}</p>
+  return h`<section class="project" style="${paint(p)}"><h1><a href="/${p.slug}">${p.name}</a></h1><p class="what">${p.description}</p>
 <div class="tools"><nav aria-label="Project">${t('code', '/' + p.slug, 'Code')}${ref && t('commits', `/${p.slug}/commits/${enc(ref)}`, 'Commits')}${ref && t('branches', `/${p.slug}/branches`, 'Branches')}${owner && t('settings', `/${p.slug}/settings`, 'Settings')}</nav>
 ${ref && h`<form class="find" action="/${p.slug}/search" role="search"><input type="search" name="q" value="${c.q || ''}" placeholder="Search this code" aria-label="Search this code" minlength="2" maxlength="100" required></form>`}</div></section>${inner}`;
 };
@@ -83,6 +101,7 @@ export const login = (error, user = '') => h`<section class="form"><h1>Owner sig
 <form method="post" action="/login"><label>Username<input name="user" value="${user}" autocomplete="username" autocapitalize="none" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form></section>`;
 const fields = (f, fresh) => h`<label>Name<input name="name" value="${f.name || ''}" maxlength="60" required></label>${fresh && h`<label>Web address<small>Small letters, numbers and dashes. This can't be changed later.</small><input name="slug" value="${f.slug || ''}" pattern="[a-z0-9]([a-z0-9\\-]*[a-z0-9])?" maxlength="50" autocapitalize="none" required></label>`}
 <label>What it does, in a sentence<textarea name="description" rows="3" maxlength="300">${f.description || ''}</textarea></label><label>Topics<small>Separate them with commas.</small><input name="tags" value="${f.tags || ''}" maxlength="200"></label><label>Link to try it<input name="link" type="url" value="${f.link || ''}" maxlength="300" placeholder="https://"></label>
+<label>Colour<small>Used for this project's part of the home page.</small><input name="colour" type="color" value="${f.colour || '#2f57ff'}"></label><label>Pictures<small>One on each line, two at most. Use a file in the project, such as docs/screen.png, or an address that starts with https://. Two tall phone pictures sit side by side.</small><textarea name="pictures" rows="2">${Array.isArray(f.pictures) ? f.pictures.join('\n') : f.pictures || ''}</textarea></label>
 <label>GitHub copy<small>${fresh ? 'Fill this in to copy the code from a public GitHub project. Leave it empty to push from your computer.' : 'Used by “Get new commits from GitHub”.'}</small><input name="source" value="${f.source || ''}" maxlength="200" placeholder="https://github.com/you/project"></label>
 <label class="tick"><input type="checkbox" name="public" ${(f.public ?? true) && raw('checked')}>Show this project to everyone</label>`;
 export const create = (f = {}, error) => h`<section class="form"><h1>Add project</h1>${error && h`<p class="error" role="alert">${error}</p>`}<form method="post" action="/new">${fields(f, true)}<button>Add project</button></form></section>`;
@@ -91,6 +110,6 @@ export const settings = (c, { error, done } = {}) => frame(c, 'settings', h`<sec
 ${c.p.source && h`<form method="post"><h2>Get new commits from GitHub</h2><p>Adds commits that are on GitHub but not here. If the two have gone different ways, nothing is changed.</p><button name="do" value="pull">Get new commits</button></form>`}
 <form method="post"><h2>Delete this project</h2><p>This removes the code and its whole history from this server. It can't be undone. Copies on GitHub or your computer stay.</p><label>Type <b>${c.p.slug}</b> to confirm<input name="confirm" autocomplete="off" required></label><button class="danger" name="do" value="delete">Delete project</button></form></section>`);
 export const profile = ({ error, done } = {}) => h`<section class="form"><h1>Settings</h1>${error && h`<p class="error" role="alert">${error}</p>`}${done && h`<p class="done" role="status">${done}</p>`}
-<form method="post"><label>Your name<input name="name" value="${site.owner.name}" maxlength="60" required></label><label>About you<textarea name="about" rows="4" maxlength="400">${site.owner.about}</textarea></label><label>Links<small>One on each line: a name, a space, then the address.</small><textarea name="links" rows="5">${site.owner.links.map(l => `${l.name} ${l.url}`).join('\n')}</textarea></label><button name="do" value="save">Save changes</button></form>
+<form method="post"><label>Your name<input name="name" value="${site.owner.name}" maxlength="60" required></label><label>About you<textarea name="about" rows="4" maxlength="400">${site.owner.about}</textarea></label><label>Email<small>Shown at the bottom of the home page. Leave it empty to hide it.</small><input name="email" type="email" value="${site.owner.email || ''}" maxlength="120"></label><label>Links<small>One on each line: a name, a space, then the address.</small><textarea name="links" rows="5">${site.owner.links.map(l => `${l.name} ${l.url}`).join('\n')}</textarea></label><button name="do" value="save">Save changes</button></form>
 <form method="post"><h2>Change password</h2><p>This signs you out everywhere, and git will ask for the new password.</p><label>Current password<input type="password" name="old" autocomplete="current-password" required></label><label>New password<small>At least 12 characters.</small><input type="password" name="next" minlength="12" maxlength="200" autocomplete="new-password" required></label><button name="do" value="password">Change password</button></form></section>`;
 export const message = (title, text) => h`<section class="form"><h1>${title}</h1><p>${text}</p><p><a href="/">All projects</a></p></section>`;

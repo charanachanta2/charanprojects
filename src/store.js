@@ -8,7 +8,7 @@ const FILE = path.join(DATA, 'site.json');
 fs.mkdirSync(REPOS, { recursive: true, mode: 0o750 });
 
 export const site = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : {
-  owner: { name: 'Charan Achanta', user: 'charan', about: '', links: [] }, password: null, secret: crypto.randomBytes(32).toString('hex'), projects: [],
+  owner: { name: 'Charan Achanta', user: 'charan', about: '', links: [], email: undefined }, password: null, secret: crypto.randomBytes(32).toString('hex'), projects: [],
 };
 export const save = () => {
   fs.writeFileSync(FILE + '.new', JSON.stringify(site, null, 2), { mode: 0o600 });

@@ -46,10 +46,16 @@ test('push, browse and clone', async () => {
   for (const p of ['/demo/file/master/nope', '/demo/tree/--output=x', '/demo/commit/--help', '/demo/raw/master/%2e%2e/%2e%2e/site.json', '/assets/%2e%2e%2fserver.mjs', '/demo/file/master/a%00b', '/%ff', '/nope']) assert.equal((await get(p)).status, 404, p);
   assert.equal((await get('/demo/search?q=--open-files-in-pager=id')).status, 200);
 });
+test('pictures, colours and code samples are safe', async () => {
+  for (const pictures of ['javascript:alert(1)', '//evil.example/a.png', 'data:image/png;base64,AA', 'http://x.example/a.png', '/login', 'a".png\nb.exe']) assert.equal((await post('/demo/settings', { do: 'save', name: 'Demo <b>', public: 'on', pictures })).status, 400, pictures);
+  assert.equal((await post('/demo/settings', { do: 'save', name: 'Demo <b>', public: 'on', pictures: 'docs/a b.png\nhttps://x.example/b.png', colour: 'red;background:url(x)' })).status, 200);
+  const t = await (await get('/')).text(); assert.ok(t.includes('/demo/raw/master/docs/a%20b.png') && t.includes('--c:#2f57ff') && !t.includes('background:url(x)') && !t.includes('undefined'));
+  assert.ok((await (await get('/samples.json')).json()).demo.includes('needle'));
+});
 test('a hidden project is invisible, and indistinguishable from a missing one', async () => {
   await post('/demo/settings', { do: 'save', name: 'Demo' });
   for (const p of ['/demo', '/demo/raw/master/README.md', '/demo/zip/master']) assert.equal((await get(p)).status, 404);
-  assert.ok(!(await (await get('/')).text()).includes('Demo')); assert.equal((await get('/demo', { in: true })).status, 200);
+  assert.ok(!(await (await get('/')).text()).includes('Demo')); assert.deepEqual(await (await get('/samples.json')).json(), {}); assert.equal((await get('/demo', { in: true })).status, 200);
   assert.throws(() => git(T, 'clone', '-q', B + '/demo.git', 'no')); git(T, 'clone', '-q', auth + '/demo.git', 'yes');
   const s = async n => (await get(`/${n}.git/info/refs?service=git-upload-pack`)).status; assert.equal(await s('demo'), 401); assert.equal(await s('never-existed'), 401);
 });

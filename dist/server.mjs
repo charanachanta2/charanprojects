@@ -31648,7 +31648,7 @@ import crypto from "node:crypto";
 var FILE = path2.join(DATA, "site.json");
 fs2.mkdirSync(REPOS, { recursive: true, mode: 488 });
 var site = fs2.existsSync(FILE) ? JSON.parse(fs2.readFileSync(FILE, "utf8")) : {
-  owner: { name: "Charan Achanta", user: "charan", about: "", links: [] },
+  owner: { name: "Charan Achanta", user: "charan", about: "", links: [], email: void 0 },
   password: null,
   secret: crypto.randomBytes(32).toString("hex"),
   projects: []
@@ -31731,23 +31731,41 @@ var date = (t) => t ? h`<time datetime="${new Date(t * 1e3).toISOString()}">${fm
 var size = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 var plural = (n, w) => `${n.toLocaleString("en-IN")} ${w}${n === 1 ? "" : "s"}`;
 var cls = (lang) => "l-" + lang.toLowerCase().replace(/\+/g, "p").replace(/#/g, "sharp");
-var page = ({ title, body, owner, v, desc, index = true, wide }) => "<!doctype html>" + h`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+var page = ({ title, body, owner, v, desc, index = true, wide, front }) => "<!doctype html>" + h`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title>${desc && h`<meta name="description" content="${desc}"><meta property="og:title" content="${title}"><meta property="og:description" content="${desc}">`}${!index && h`<meta name="robots" content="noindex">`}
-<meta name="color-scheme" content="light dark"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/style.css?${v}"><script src="/assets/client.js?${v}"></script></head>
-<body${wide ? raw(' class="wide"') : ""}><a class="skip" href="#main">Skip to content</a>
+<meta name="color-scheme" content="light dark"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/style.css?${v}"><script src="/assets/client.js?${v}"></script>${front && h`<script src="/assets/home.js?${v}" defer></script>`}</head>
+<body class="${front ? "front" : wide ? "wide" : ""}"><a class="skip" href="#main">Skip to content</a>
 <header class="top"><a class="mark" href="/">${site.owner.title || site.owner.name}</a><nav aria-label="Site">${owner ? h`<a href="/new">Add project</a><a href="/settings">Settings</a><form method="post" action="/logout"><button class="plain">Sign out</button></form>` : h`<a href="/login">Owner sign in</a>`}<button class="plain" data-theme-switch>Dark</button></nav></header>
 <main id="main">${body}</main></body></html>`;
 var drawing = (p, ref, o, here) => o?.bars.length > 0 && h`<div class="files" data-files><div class="bars">${o.bars.map((b) => h`<a tabindex="-1" href="/${p.slug}/file/${enc(ref)}/${enc(b.path)}" class="${cls(b.lang)}${b.path === here ? " here" : ""}" data-f="${b.path}" data-s="${size(b.size)}"><i style="height:${b.h}%"></i></a>`)}</div><p class="tip" aria-hidden="true"></p></div>`;
 var legend = (o) => o?.langs.length > 0 && h`<ul class="langs">${o.langs.slice(0, 4).filter((l) => l.share >= 5e-3).map((l) => h`<li class="${cls(l.name)}"><i></i>${l.name} <span>${l.share > 0.995 ? 100 : (l.share * 100).toFixed(l.share < 0.1 ? 1 : 0)}%</span></li>`)}</ul>`;
-var home = ({ rows, owner }) => h`<section class="intro"><h1>${site.owner.name}</h1>${site.owner.about && h`<p>${site.owner.about}</p>`}
-${site.owner.links.length > 0 && h`<ul class="links">${site.owner.links.map((l) => h`<li><a href="${l.url}" rel="me noopener">${l.name}</a></li>`)}</ul>`}</section>
-${rows.length ? h`<ol class="projects">${rows.map(({ p, ref, o, last }, i) => h`<li><div class="say"><h2><a href="/${p.slug}">${p.name}</a></h2><p>${p.description}</p>${!p.public && h`<p class="hidden">Hidden. Only you can see this.</p>`}
-${owner && h`<form class="move" method="post" action="/order"><input type="hidden" name="slug" value="${p.slug}"><button name="by" value="-1" ${i === 0 && raw("disabled")} aria-label="Move ${p.name} up">Up</button><button name="by" value="1" ${i === rows.length - 1 && raw("disabled")} aria-label="Move ${p.name} down">Down</button></form>`}</div>
-<div class="show">${p.busy ? h`<p class="quiet">Copying from GitHub. Reload in a minute.</p>` : p.problem ? h`<p class="quiet">${owner ? p.problem : "Coming soon."}</p>` : ref ? drawing(p, ref, o) || h`<p class="quiet">${plural(o.files, "source file")}</p>` : h`<p class="quiet">No code yet.</p>`}
-<div class="under">${legend(o)}${last && h`<p class="when">Updated ${date(last.time)}</p>`}</div></div></li>`)}</ol>` : h`<p class="empty">${owner ? h`No projects yet. <a href="/new">Add the first one</a>.` : "No projects here yet."}</p>`}`;
+var inkOn = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.24 ? "#000" : "#fff";
+};
+var colourOf = (p) => p.colour || "#2f57ff";
+var paint = (p) => `--c:${colourOf(p)};--on:${inkOn(colourOf(p))}`;
+var pictureUrl = (p, ref, s) => /^(https:|\/assets\/)/.test(s) ? s : `/${p.slug}/raw/${enc(ref || "main")}/${enc(s)}`;
+var signals = h`<div class="signals" data-signals><canvas width="720" height="560" role="img" aria-label="A road junction seen from above, with cars waiting at four sets of lights"></canvas>
+<div class="readout"><table><thead><tr><th>Road</th><th>Cars</th><th>Priority</th><th>Green</th></tr></thead><tbody>${["North", "South", "East", "West"].map((d) => h`<tr><th scope="row"><button type="button">${d}</button></th><td>0</td><td>0</td><td>0s</td></tr>`)}</tbody></table>
+<p>This is the real formula, running live. Press a road to send it more cars.</p><button type="button" class="hold">Pause</button></div></div>`;
+var home = ({ rows, owner, totals }) => h`<section class="hero" data-hero="${JSON.stringify(rows.filter((r) => r.p.public && r.ref).slice(0, 12).map(({ p }) => ({ slug: p.slug, name: p.name, colour: colourOf(p) })))}">
+<div class="hello"><h1>${site.owner.name}</h1>${site.owner.about && h`<p>${site.owner.about}</p>`}
+${rows.length > 0 && h`<ul class="pick" aria-label="Projects">${rows.map(({ p }) => h`<li><a href="#${p.slug}" data-pick="${p.slug}" style="${paint(p)}">${p.name}</a></li>`)}</ul>`}</div>
+<div class="stage"><canvas role="img" aria-label="A portrait of ${site.owner.name}, drawn with characters from the code of these projects"></canvas><noscript><img src="/assets/portrait.webp" alt=""></noscript><p class="cap"><span aria-hidden="true"></span><button type="button" class="hold">Pause</button></p></div></section>
+${rows.length ? h`<ol class="sheets">${rows.map(({ p, ref, o, last }, i) => h`<li id="${p.slug}" class="sheet${p.demo === "signals" ? " demo" : p.pictures?.length > 1 ? " pair" : p.pictures?.length ? " wide" : " none"}" style="${paint(p)}"><div class="say"><h2><a href="/${p.slug}">${p.name}</a></h2><p>${p.description}</p>${!p.public && h`<p class="hidden">Hidden. Only you can see this.</p>`}
+${p.tags.length > 0 && h`<ul class="made">${p.tags.map((t) => h`<li>${t}</li>`)}</ul>`}
+<p class="do"><a class="main" href="/${p.slug}">See the code</a>${p.link && h`<a href="${p.link}" rel="noopener">Try it</a>`}</p>
+${p.busy ? h`<p class="note">Copying from GitHub. Reload in a minute.</p>` : p.problem ? h`<p class="note">${owner ? p.problem : "Coming soon."}</p>` : !ref ? h`<p class="note">No code yet.</p>` : last && h`<p class="note">Updated ${date(last.time)}</p>`}
+${owner && h`<form class="move" method="post" action="/order"><input type="hidden" name="slug" value="${p.slug}"><button name="by" value="-1" ${i === 0 && raw("disabled")} aria-label="Move ${p.name} up">Up</button><button name="by" value="1" ${i === rows.length - 1 && raw("disabled")} aria-label="Move ${p.name} down">Down</button><a href="/${p.slug}/settings">Settings</a></form>`}</div>
+${p.demo === "signals" ? signals : p.pictures?.length > 0 && h`<a class="pics" href="/${p.slug}" tabindex="-1" aria-hidden="true">${p.pictures.map((s) => h`<img src="${pictureUrl(p, ref, s)}" alt="" ${i > 0 && raw('loading="lazy"')} decoding="async">`)}</a>`}
+${ref && drawing(p, ref, o)}</li>`)}</ol>` : h`<p class="empty">${owner ? h`No projects yet. <a href="/new">Add the first one</a>.` : "No projects here yet."}</p>`}
+<footer class="end">${site.owner.email && h`<h2>Say hello</h2><p class="mail"><a href="mailto:${site.owner.email}">${site.owner.email}</a><input id="mail" class="sr" readonly tabindex="-1" aria-hidden="true" value="${site.owner.email}"><button type="button" data-copy="mail">Copy</button></p>`}
+${site.owner.links.length > 0 && h`<ul class="links">${site.owner.links.map((l) => h`<li><a href="${l.url}" rel="me noopener">${l.name}</a></li>`)}</ul>`}
+${totals.files > 0 && h`<p class="sum">${plural(rows.length, "project")}, ${plural(totals.files, "source file")} and ${plural(totals.commits, "commit")}, served from my own git server.</p>`}</footer>`;
 var frame = (c, tab, inner) => {
   const { p, ref, owner } = c, t = (id, href, name) => h`<a href="${href}" ${id === tab && raw('aria-current="page"')}>${name}</a>`;
-  return h`<section class="project"><h1><a href="/${p.slug}">${p.name}</a></h1><p class="what">${p.description}</p>
+  return h`<section class="project" style="${paint(p)}"><h1><a href="/${p.slug}">${p.name}</a></h1><p class="what">${p.description}</p>
 <div class="tools"><nav aria-label="Project">${t("code", "/" + p.slug, "Code")}${ref && t("commits", `/${p.slug}/commits/${enc(ref)}`, "Commits")}${ref && t("branches", `/${p.slug}/branches`, "Branches")}${owner && t("settings", `/${p.slug}/settings`, "Settings")}</nav>
 ${ref && h`<form class="find" action="/${p.slug}/search" role="search"><input type="search" name="q" value="${c.q || ""}" placeholder="Search this code" aria-label="Search this code" minlength="2" maxlength="100" required></form>`}</div></section>${inner}`;
 };
@@ -31799,6 +31817,7 @@ var login = (error, user = "") => h`<section class="form"><h1>Owner sign in</h1>
 <form method="post" action="/login"><label>Username<input name="user" value="${user}" autocomplete="username" autocapitalize="none" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form></section>`;
 var fields = (f, fresh) => h`<label>Name<input name="name" value="${f.name || ""}" maxlength="60" required></label>${fresh && h`<label>Web address<small>Small letters, numbers and dashes. This can't be changed later.</small><input name="slug" value="${f.slug || ""}" pattern="[a-z0-9]([a-z0-9\\-]*[a-z0-9])?" maxlength="50" autocapitalize="none" required></label>`}
 <label>What it does, in a sentence<textarea name="description" rows="3" maxlength="300">${f.description || ""}</textarea></label><label>Topics<small>Separate them with commas.</small><input name="tags" value="${f.tags || ""}" maxlength="200"></label><label>Link to try it<input name="link" type="url" value="${f.link || ""}" maxlength="300" placeholder="https://"></label>
+<label>Colour<small>Used for this project's part of the home page.</small><input name="colour" type="color" value="${f.colour || "#2f57ff"}"></label><label>Pictures<small>One on each line, two at most. Use a file in the project, such as docs/screen.png, or an address that starts with https://. Two tall phone pictures sit side by side.</small><textarea name="pictures" rows="2">${Array.isArray(f.pictures) ? f.pictures.join("\n") : f.pictures || ""}</textarea></label>
 <label>GitHub copy<small>${fresh ? "Fill this in to copy the code from a public GitHub project. Leave it empty to push from your computer." : "Used by \u201CGet new commits from GitHub\u201D."}</small><input name="source" value="${f.source || ""}" maxlength="200" placeholder="https://github.com/you/project"></label>
 <label class="tick"><input type="checkbox" name="public" ${(f.public ?? true) && raw("checked")}>Show this project to everyone</label>`;
 var create2 = (f = {}, error) => h`<section class="form"><h1>Add project</h1>${error && h`<p class="error" role="alert">${error}</p>`}<form method="post" action="/new">${fields(f, true)}<button>Add project</button></form></section>`;
@@ -31807,7 +31826,7 @@ var settings = (c, { error, done } = {}) => frame(c, "settings", h`<section clas
 ${c.p.source && h`<form method="post"><h2>Get new commits from GitHub</h2><p>Adds commits that are on GitHub but not here. If the two have gone different ways, nothing is changed.</p><button name="do" value="pull">Get new commits</button></form>`}
 <form method="post"><h2>Delete this project</h2><p>This removes the code and its whole history from this server. It can't be undone. Copies on GitHub or your computer stay.</p><label>Type <b>${c.p.slug}</b> to confirm<input name="confirm" autocomplete="off" required></label><button class="danger" name="do" value="delete">Delete project</button></form></section>`);
 var profile = ({ error, done } = {}) => h`<section class="form"><h1>Settings</h1>${error && h`<p class="error" role="alert">${error}</p>`}${done && h`<p class="done" role="status">${done}</p>`}
-<form method="post"><label>Your name<input name="name" value="${site.owner.name}" maxlength="60" required></label><label>About you<textarea name="about" rows="4" maxlength="400">${site.owner.about}</textarea></label><label>Links<small>One on each line: a name, a space, then the address.</small><textarea name="links" rows="5">${site.owner.links.map((l) => `${l.name} ${l.url}`).join("\n")}</textarea></label><button name="do" value="save">Save changes</button></form>
+<form method="post"><label>Your name<input name="name" value="${site.owner.name}" maxlength="60" required></label><label>About you<textarea name="about" rows="4" maxlength="400">${site.owner.about}</textarea></label><label>Email<small>Shown at the bottom of the home page. Leave it empty to hide it.</small><input name="email" type="email" value="${site.owner.email || ""}" maxlength="120"></label><label>Links<small>One on each line: a name, a space, then the address.</small><textarea name="links" rows="5">${site.owner.links.map((l) => `${l.name} ${l.url}`).join("\n")}</textarea></label><button name="do" value="save">Save changes</button></form>
 <form method="post"><h2>Change password</h2><p>This signs you out everywhere, and git will ask for the new password.</p><label>Current password<input type="password" name="old" autocomplete="current-password" required></label><label>New password<small>At least 12 characters.</small><input type="password" name="next" minlength="12" maxlength="200" autocomplete="new-password" required></label><button name="do" value="password">Change password</button></form></section>`;
 var message = (title, text2) => h`<section class="form"><h1>${title}</h1><p>${text2}</p><p><a href="/">All projects</a></p></section>`;
 
@@ -31819,7 +31838,7 @@ var COOKIE = SECURE ? "__Host-owner" : "owner";
 var ASSETS = path3.join(path3.dirname(fileURLToPath(import.meta.url)), "assets");
 var VERSION = process.env.BUILD_ID || (fs3.existsSync(ASSETS) ? Math.round(fs3.statSync(path3.join(ASSETS, "style.css")).mtimeMs).toString(36) : "dev");
 var CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
-var TYPES = { ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+var TYPES = { ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webp": "image/webp" };
 var IMAGES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", ico: "image/x-icon", svg: "image/svg+xml", avif: "image/avif" };
 var Stop = class extends Error {
   constructor(code, title, text2) {
@@ -31911,15 +31930,31 @@ var home2 = async (ctx) => {
     try {
       const { top } = await ready(p);
       if (!top) return { p };
-      const [files, [last]] = await Promise.all([allFiles(p.slug, top.sha), commits(p.slug, top.sha, { count: 1 })]);
-      return { p, ref: top.name, o: outline(files), last };
+      const [files, [last], count] = await Promise.all([allFiles(p.slug, top.sha), commits(p.slug, top.sha, { count: 1 }), countCommits(p.slug, top.sha)]);
+      return { p, ref: top.name, o: outline(files), last, count };
     } catch (e) {
       if (e instanceof Busy) throw e;
       console.error(p.slug, e.message);
       return { p };
     }
   }));
-  html2(ctx, site.owner.name, home({ rows, owner: ctx.owner }), { desc: site.owner.about });
+  const totals = { files: rows.reduce((n, r) => n + (r.o?.files || 0), 0), commits: rows.reduce((n, r) => n + (r.count || 0), 0) };
+  html2(ctx, site.owner.name, home({ rows, owner: ctx.owner, totals }), { desc: site.owner.about, front: true });
+};
+var samples = async (ctx) => {
+  const out = {};
+  for (const p of site.projects.filter((p2) => p2.public).slice(0, 12)) {
+    const { top } = await ready(p);
+    if (!top) continue;
+    out[p.slug] = await remember(`sample ${p.slug} ${top.sha}`, async () => {
+      const files = await allFiles(p.slug, top.sha), o = outline(files), main = o.langs[0]?.name;
+      const pick = o.bars.filter((b) => b.lang === main && b.size < 12e4).sort((a, b) => b.size - a.size)[0] || o.bars[0];
+      if (!pick) return "";
+      const buf = await blob(p.slug, files.find((f) => f.path === pick.path).sha, 13e4);
+      return buf.toString("utf8").replace(/[^\x21-\x7e]+/g, " ").slice(0, 6e3);
+    });
+  }
+  send(ctx.res, 200, JSON.stringify(out), { "content-type": "application/json", "cache-control": "public, max-age=300" });
 };
 var README = /^readme(\.(md|markdown|txt))?$/i;
 var asMarkdown = async (c, item, dir) => {
@@ -32025,10 +32060,13 @@ var read = (f) => ({
   description: (f.description || "").replace(/\s+/g, " ").trim().slice(0, 300),
   tags: (f.tags || "").split(",").map((s) => s.trim().slice(0, 30)).filter(Boolean).slice(0, 8),
   link: (f.link || "").trim(),
+  colour: /^#[0-9a-f]{6}$/i.test(f.colour || "") ? f.colour.toLowerCase() : "#2f57ff",
+  pictures: (f.pictures || "").split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 2),
   source: (f.source || "").trim().replace(/(\.git)?\/?$/, ""),
   public: f.public === "on"
 });
-var wrong = (d) => !d.name ? "Give the project a name." : d.link && !goodLink(d.link) ? "The link needs to start with https://." : d.source && !GITHUB.test(d.source) ? "The GitHub address should look like https://github.com/you/project." : null;
+var goodPicture = (s) => s.length < 300 && (/^https:\/\/\S+$/.test(s) ? goodLink(s) : /^\/assets\/[a-z0-9-]+\.webp$/.test(s) || /^[^/:][^:?#]*\.(png|jpe?g|webp|gif|avif|svg)$/i.test(s));
+var wrong = (d) => d.pictures.some((s) => !goodPicture(s)) ? "Each picture should be a file in the project, such as docs/screen.png, or an address that starts with https://." : !d.name ? "Give the project a name." : d.link && !goodLink(d.link) ? "The link needs to start with https://." : d.source && !GITHUB.test(d.source) ? "The GitHub address should look like https://github.com/you/project." : null;
 var copyIn = async (p, branch) => {
   p.busy = true;
   delete p.problem;
@@ -32100,8 +32138,9 @@ var profile2 = async (ctx) => {
     return { name: l.slice(0, i).trim().slice(0, 30), url: l.slice(i + 1) };
   });
   if (!(f.name || "").trim()) return show({ error: "Add your name." }, 400);
+  if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return show({ error: "That email address doesn't look right." }, 400);
   if (links.some((l) => !l.name || !goodLink(l.url))) return show({ error: "Each link needs a name, a space, then an address that starts with https://." }, 400);
-  Object.assign(site.owner, { name: f.name.trim().slice(0, 60), about: (f.about || "").replace(/\s+/g, " ").trim().slice(0, 400), links });
+  Object.assign(site.owner, { name: f.name.trim().slice(0, 60), about: (f.about || "").replace(/\s+/g, " ").trim().slice(0, 400), links, email: (f.email || "").trim().slice(0, 120) });
   save();
   show({ done: "Changes saved." });
 };
@@ -32141,6 +32180,7 @@ var handle = async (req, res) => {
   const cookie = (req.headers.cookie || "").split(/; */).find((c) => c.startsWith(COOKIE + "="))?.slice(COOKIE.length + 1);
   const ctx = { req, res, url, ip: ipOf(req), owner: validSession(cookie) };
   if (!a) return home2(ctx);
+  if (a === "samples.json" && !b) return samples(ctx);
   if (a === "login" && !b) return signIn(ctx);
   if (["logout", "new", "settings", "order"].includes(a) && !b) {
     if (!ctx.owner) return go(res, "/login");
@@ -32207,8 +32247,16 @@ if (cmd === "password") {
     Object.assign(site.owner, seed.owner);
     save();
   }
+  if (site.owner.email === void 0) {
+    site.owner.email = seed.owner.email;
+    save();
+  }
   for (const { branch, ...s } of seed.projects) {
     let p = find2(s.slug);
+    if (p) {
+      for (const k of ["colour", "pictures", "demo"]) if (p[k] === void 0 && s[k] !== void 0) p[k] = s[k];
+      save();
+    }
     if (p && !p.problem && !p.busy && fs3.existsSync(dirOf(p.slug))) continue;
     if (!p) {
       if (site.seeded?.includes(s.slug)) continue;

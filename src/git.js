@@ -65,7 +65,7 @@ const text = async (...a) => (await run(...a)).toString('utf8');
 
 const cache = new Map();
 /** Remembers results that can't change, because their key holds a commit id. */
-const remember = async (key, make) => {
+export const remember = async (key, make) => {
   if (cache.has(key)) { const v = cache.get(key); cache.delete(key); cache.set(key, v); return v; }
   const p = make(); cache.set(key, p);
   if (cache.size > 160) cache.delete(cache.keys().next().value);
